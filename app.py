@@ -3,6 +3,7 @@ import streamlit as st
 import pandas as pd
 import os
 from core.excel_processor import ExcelProcessor
+from core.database import log_action, get_history, clear_history # Подключаем базу данных
 
 st.set_page_config(page_title="Excel Data Manager", layout="wide")
 
@@ -35,7 +36,6 @@ with col_btn4:
 
 st.divider()
 
-# --- ИНИЦИАЛИЗАЦИЯ СОСТОЯНИЯ ---
 if 'df' not in st.session_state:
     st.session_state.df = None
 if 'show_dups' not in st.session_state:
@@ -43,13 +43,13 @@ if 'show_dups' not in st.session_state:
 if 'dup_cols' not in st.session_state:
     st.session_state.dup_cols = []
 
-# --- ЗАГРУЗКА ФАЙЛА ---
 if not os.path.exists(CURRENT_FILE_PATH):
     uploaded_file = st.file_uploader("Загрузите ваш первый Excel файл (.xlsx)", type=["xlsx"])
     if uploaded_file is not None:
         with open(CURRENT_FILE_PATH, "wb") as f:
             f.write(uploaded_file.getbuffer())
-        st.session_state.df = None # Сбрасываем кэш
+        log_action("Импорт", f"Загружен новый файл: {uploaded_file.name}")
+        st.session_state.df = None 
         st.success("Файл загружен!")
         st.rerun()
 else:
@@ -57,13 +57,13 @@ else:
         os.remove(CURRENT_FILE_PATH)
         st.session_state.df = None
         st.session_state.show_dups = False
+        log_action("Сброс", "Текущий файл удален из системы")
         st.rerun()
 
     tab1, tab2, tab3 = st.tabs(["📋 Таблица данных", "📈 Ежемесячные счетчики", "🕒 История"])
 
     with tab1:
         try:
-            # Если данных нет в памяти, читаем файл
             if st.session_state.df is None:
                 processor = ExcelProcessor(CURRENT_FILE_PATH)
                 processor.load_data()
@@ -72,7 +72,6 @@ else:
 
             st.markdown("💡 **Подсказка:** Вы можете редактировать данные прямо в таблице ниже.")
 
-            # ОСНОВНАЯ ТАБЛИЦА
             edited_df = st.data_editor(
                 st.session_state.df, 
                 use_container_width=True,
@@ -81,10 +80,12 @@ else:
                 key="main_editor"
             )
             
-            # Если пользователь изменил основную таблицу, обновляем память и файл
+            # Если пользователь изменил основную таблицу, логируем
             if not edited_df.equals(st.session_state.df):
                 st.session_state.df = edited_df.copy()
                 st.session_state.df.to_excel(CURRENT_FILE_PATH, index=False, engine='openpyxl')
+                log_action("Изменение", "Внесены ручные правки в основную таблицу")
+                st.toast("Изменения сохранены в файл и историю!")
 
             st.divider()
             
@@ -93,6 +94,7 @@ else:
                 if st.button("🔍 Проверить на дубли", type="primary", use_container_width=True):
                     st.session_state.show_dups = True
                     st.session_state.dup_cols = ['Организация', 'Модель оборудования', 'Серийный номер']
+                    log_action("Проверка", "Запущен поиск дублей по 3 параметрам")
             
             with col_export:
                 output_file = "cleaned_data.xlsx"
@@ -122,7 +124,6 @@ else:
                 available_cols = [c for c in st.session_state.dup_cols if c in st.session_state.df.columns]
                 
                 if available_cols:
-                    # Находим дубли (сохраняем оригинальные индексы)
                     duplicates = st.session_state.df[st.session_state.df.duplicated(subset=available_cols, keep=False)].copy()
                     
                     if not duplicates.empty:
@@ -132,29 +133,33 @@ else:
                         * **Удалить:** Поставьте галочку слева от строки и нажмите **Delete** (Del).
                         """)
                         
-                        # РЕДАКТОР ДУБЛЕЙ
                         edited_dups = st.data_editor(
                             duplicates, 
                             use_container_width=True, 
-                            hide_index=False, # Показываем индексы, чтобы Streamlit мог их отслеживать
+                            hide_index=False,
                             num_rows="dynamic", 
                             key="dup_editor"
                         )
                         
-                        # --- СИНХРОНИЗАЦИЯ УДАЛЕНИЙ И ПРАВОК ---
-                        # Если пользователь удалил строку в таблице дублей, она исчезнет из edited_dups
-                        # Сравниваем индексы и удаляем из основной таблицы
+                        # СИНХРОНИЗАЦИЯ
                         deleted_indices = set(duplicates.index) - set(edited_dups.index)
                         if deleted_indices:
                             st.session_state.df = st.session_state.df.drop(deleted_indices)
                             st.session_state.df.to_excel(CURRENT_FILE_PATH, index=False, engine='openpyxl')
-                            st.success(f"Удалено дублей: {len(deleted_indices)}. Изменения сохранены в файл!")
-                            st.rerun() # Обновляем интерфейс
                             
-                        # Если пользователь отредактировал ячейку в дублях, обновляем основную таблицу
+                            # ЛОГИРУЕМ УДАЛЕНИЕ ДУБЛЕЙ
+                            log_action("Удаление дублей", f"Удалено строк: {len(deleted_indices)}")
+                            
+                            st.success(f"Удалено дублей: {len(deleted_indices)}. Изменения сохранены!")
+                            st.rerun() 
+                            
                         elif not edited_dups.equals(duplicates):
                             st.session_state.df.update(edited_dups)
                             st.session_state.df.to_excel(CURRENT_FILE_PATH, index=False, engine='openpyxl')
+                            
+                            # ЛОГИРУЕМ ПРАВКУ ДУБЛЯ
+                            log_action("Исправление дубля", "Изменены данные в таблице дублей")
+                            
                             st.success("Изменения сохранены в файл!")
                             st.rerun()
                     else:
@@ -165,5 +170,24 @@ else:
 
     with tab2:
         st.info("📈 Раздел в разработке (Версия 2.0).")
+        
+    # --- ВКЛАДКА 3: ИСТОРИЯ (ТЕПЕРЬ РАБОТАЕТ) ---
     with tab3:
-        st.info("🕒 Раздел в разработке (Версия 2.0).")
+        st.subheader("🕒 История действий (Audit Trail)")
+        st.markdown("Здесь отображаются все изменения, которые были внесены в базу данных.")
+        
+        # Получаем историю из SQLite
+        history_data = get_history()
+        
+        if history_data:
+            # Превращаем в DataFrame для красивого вывода
+            df_history = pd.DataFrame(history_data, columns=["Дата и время", "Действие", "Детали"])
+            st.dataframe(df_history, use_container_width=True, hide_index=True)
+            
+            st.divider()
+            if st.button("🗑️ Очистить историю (для тестов)"):
+                clear_history()
+                log_action("Система", "История очищена пользователем")
+                st.rerun()
+        else:
+            st.info("История пока пуста. Внесите изменения в таблицу или удалите дубль, чтобы здесь появились записи.")
