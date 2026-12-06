@@ -170,51 +170,44 @@ else:
                     processor.clean_basic()
                     st.session_state.df = processor.df.copy()
 
-            # --- ПАНЕЛЬ ФИЛЬТРОВ И СОРТИРОВКИ ---
-            st.markdown("#### 🔍 Фильтры и сортировка")
-            
-            # Готовим данные для фильтров (заменяем пустоту на "(Пусто)" для удобства)
-            df_for_filters = st.session_state.df.replace('', '(Пусто)')
-            
-            col_f1, col_f2, col_f3 = st.columns([2, 2, 2])
-            
-            with col_f1:
-                orgs = sorted(df_for_filters['Организация'].unique().tolist())
-                selected_org = st.multiselect("Организация:", orgs, placeholder="Все организации")
-            
-            with col_f2:
-                cities = sorted(df_for_filters['Город'].unique().tolist())
-                selected_city = st.multiselect("Город:", cities, placeholder="Все города")
-
-            with col_f3:
-                # Добавляем сортировку
-                sort_col = st.selectbox("Сортировать по:", ["По умолчанию"] + st.session_state.df.columns.tolist())
-                sort_asc = st.checkbox("По возрастанию (А-Я, 0-9)", value=True)
-
-            # Применяем фильтры
-            df_filtered = st.session_state.df.copy()
-            
-            # Логика фильтрации Организации
-            if selected_org:
-                if "(Пусто)" in selected_org:
-                    org_mask = df_filtered['Организация'].isin(selected_org) | (df_filtered['Организация'] == '')
-                else:
-                    org_mask = df_filtered['Организация'].isin(selected_org)
-                df_filtered = df_filtered[org_mask]
+            # --- ДИНАМИЧЕСКАЯ ПАНЕЛЬ ФИЛЬТРОВ И СОРТИРОВКИ ---
+            with st.expander("🔍 Настройки фильтрации и сортировки", expanded=True):
+                # Выбор колонок для фильтрации
+                all_cols = st.session_state.df.columns.tolist()
+                selected_filter_cols = st.multiselect("Выберите столбцы, по которым хотите фильтровать:", all_cols)
                 
-            # Логика фильтрации Города
-            if selected_city:
-                if "(Пусто)" in selected_city:
-                    city_mask = df_filtered['Город'].isin(selected_city) | (df_filtered['Город'] == '')
-                else:
-                    city_mask = df_filtered['Город'].isin(selected_city)
-                df_filtered = df_filtered[city_mask]
+                df_filtered = st.session_state.df.copy()
 
-            # Применяем сортировку
-            if sort_col != "По умолчанию":
-                df_filtered = df_filtered.sort_values(by=sort_col, ascending=sort_asc, key=lambda col: col.astype(str).str.lower())
+                # Генерируем выпадающие списки для выбранных колонок
+                if selected_filter_cols:
+                    filter_cols_ui = st.columns(min(len(selected_filter_cols), 3)) # Максимум 3 колонки в ряд
+                    for i, col_name in enumerate(selected_filter_cols):
+                        with filter_cols_ui[i % 3]:
+                            # Заменяем пустоту на (Пусто)
+                            col_series = df_filtered[col_name].replace('', '(Пусто)')
+                            unique_vals = sorted(col_series.unique().tolist())
+                            
+                            selected_vals = st.multiselect(f"Значения: {col_name}", unique_vals, key=f"filter_{col_name}")
+                            
+                            if selected_vals:
+                                if "(Пусто)" in selected_vals:
+                                    mask = col_series.isin(selected_vals) | (df_filtered[col_name] == '')
+                                    df_filtered = df_filtered[mask]
+                                else:
+                                    df_filtered = df_filtered[df_filtered[col_name].isin(selected_vals)]
 
-            st.info(f"Показано строк: {len(df_filtered)} из {len(st.session_state.df)}")
+                st.markdown("---")
+                # Сортировка
+                col_sort1, col_sort2 = st.columns([1, 1])
+                with col_sort1:
+                    sort_col = st.selectbox("Сортировать по:", ["По умолчанию"] + all_cols)
+                with col_sort2:
+                    sort_asc = st.checkbox("По возрастанию (А-Я, 0-9)", value=True)
+
+                if sort_col != "По умолчанию":
+                    df_filtered = df_filtered.sort_values(by=sort_col, ascending=sort_asc, key=lambda col: col.astype(str).str.lower())
+
+            st.info(f"Показано строк: **{len(df_filtered)}** из {len(st.session_state.df)}")
 
             # --- РЕДАКТИРУЕМАЯ ТАБЛИЦА ---
             edited_df = st.data_editor(
@@ -235,7 +228,7 @@ else:
                 ExcelProcessor(CURRENT_FILE_PATH).create_backup()
                 
                 # Обновляем именно те строки, которые отфильтрованы, по их индексам
-                if selected_org or selected_city:
+                if len(selected_filter_cols) > 0 or sort_col != "По умолчанию":
                     st.session_state.df.update(edited_df)
                 else:
                     st.session_state.df = edited_df.copy()
