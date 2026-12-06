@@ -123,8 +123,8 @@ else:
                             final_df.to_excel(CURRENT_FILE_PATH, index=False, engine='openpyxl')
                             log_action("Слияние", f"Добавлено новых строк: {res['total_new']}")
                             
-                            st.session_state.df = None # Сбрасываем кэш таблицы
-                            st.session_state.merge_success = True # Флаг успеха
+                            st.session_state.df = None 
+                            st.session_state.merge_success = True 
                             st.rerun()
                 else:
                     st.success("Все записи из файла уже есть в базе данных.")
@@ -137,11 +137,9 @@ else:
                     st.success("Совпадающие строки абсолютно идентичны.")
         
         else:
-            # ЭКРАН УСПЕШНОГО СЛИЯНИЯ
             st.success(f"🎉 Успех! Данные из файла добавлены в основную таблицу.")
-            st.info("Новые строки добавлены в конец вашего основного реестра. Вы можете скачать обновленный файл прямо сейчас или перейти во вкладку «Таблица данных», чтобы увидеть их.")
+            st.info("Новые строки добавлены в конец вашего основного реестра.")
             
-            # Кнопка скачивания итогового файла
             with open(CURRENT_FILE_PATH, "rb") as f:
                 st.download_button(
                     label="💾 Скачать итоговый Excel-файл", 
@@ -172,13 +170,78 @@ else:
                     processor.clean_basic()
                     st.session_state.df = processor.df.copy()
 
-            edited_df = st.data_editor(st.session_state.df, width='stretch', num_rows="dynamic", key="main_editor")
+            # --- ПАНЕЛЬ ФИЛЬТРОВ И СОРТИРОВКИ ---
+            st.markdown("#### 🔍 Фильтры и сортировка")
             
-            if not edited_df.equals(st.session_state.df):
+            # Готовим данные для фильтров (заменяем пустоту на "(Пусто)" для удобства)
+            df_for_filters = st.session_state.df.replace('', '(Пусто)')
+            
+            col_f1, col_f2, col_f3 = st.columns([2, 2, 2])
+            
+            with col_f1:
+                orgs = sorted(df_for_filters['Организация'].unique().tolist())
+                selected_org = st.multiselect("Организация:", orgs, placeholder="Все организации")
+            
+            with col_f2:
+                cities = sorted(df_for_filters['Город'].unique().tolist())
+                selected_city = st.multiselect("Город:", cities, placeholder="Все города")
+
+            with col_f3:
+                # Добавляем сортировку
+                sort_col = st.selectbox("Сортировать по:", ["По умолчанию"] + st.session_state.df.columns.tolist())
+                sort_asc = st.checkbox("По возрастанию (А-Я, 0-9)", value=True)
+
+            # Применяем фильтры
+            df_filtered = st.session_state.df.copy()
+            
+            # Логика фильтрации Организации
+            if selected_org:
+                if "(Пусто)" in selected_org:
+                    org_mask = df_filtered['Организация'].isin(selected_org) | (df_filtered['Организация'] == '')
+                else:
+                    org_mask = df_filtered['Организация'].isin(selected_org)
+                df_filtered = df_filtered[org_mask]
+                
+            # Логика фильтрации Города
+            if selected_city:
+                if "(Пусто)" in selected_city:
+                    city_mask = df_filtered['Город'].isin(selected_city) | (df_filtered['Город'] == '')
+                else:
+                    city_mask = df_filtered['Город'].isin(selected_city)
+                df_filtered = df_filtered[city_mask]
+
+            # Применяем сортировку
+            if sort_col != "По умолчанию":
+                df_filtered = df_filtered.sort_values(by=sort_col, ascending=sort_asc, key=lambda col: col.astype(str).str.lower())
+
+            st.info(f"Показано строк: {len(df_filtered)} из {len(st.session_state.df)}")
+
+            # --- РЕДАКТИРУЕМАЯ ТАБЛИЦА ---
+            edited_df = st.data_editor(
+                df_filtered, 
+                width='stretch', 
+                height=600, 
+                num_rows="dynamic", 
+                key="main_editor",
+                column_config={
+                    "Организация": st.column_config.TextColumn(width="large"),
+                    "Адрес": st.column_config.TextColumn(width="large"),
+                    "Модель оборудования": st.column_config.TextColumn(width="medium"),
+                }
+            )
+            
+            # Сохранение изменений
+            if not edited_df.equals(df_filtered):
                 ExcelProcessor(CURRENT_FILE_PATH).create_backup()
-                st.session_state.df = edited_df.copy()
+                
+                # Обновляем именно те строки, которые отфильтрованы, по их индексам
+                if selected_org or selected_city:
+                    st.session_state.df.update(edited_df)
+                else:
+                    st.session_state.df = edited_df.copy()
+                    
                 st.session_state.df.to_excel(CURRENT_FILE_PATH, index=False, engine='openpyxl')
-                log_action("Изменение", "Внесены ручные правки в основную таблицу")
+                log_action("Изменение", "Внесены ручные правки в таблицу")
                 st.toast("Изменения сохранены в файл и историю!")
 
             st.divider()
