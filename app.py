@@ -172,21 +172,17 @@ else:
 
             # --- ДИНАМИЧЕСКАЯ ПАНЕЛЬ ФИЛЬТРОВ И СОРТИРОВКИ ---
             with st.expander("🔍 Настройки фильтрации и сортировки", expanded=True):
-                # Выбор колонок для фильтрации
                 all_cols = st.session_state.df.columns.tolist()
                 selected_filter_cols = st.multiselect("Выберите столбцы, по которым хотите фильтровать:", all_cols)
                 
                 df_filtered = st.session_state.df.copy()
 
-                # Генерируем выпадающие списки для выбранных колонок
                 if selected_filter_cols:
-                    filter_cols_ui = st.columns(min(len(selected_filter_cols), 3)) # Максимум 3 колонки в ряд
+                    filter_cols_ui = st.columns(min(len(selected_filter_cols), 3)) 
                     for i, col_name in enumerate(selected_filter_cols):
                         with filter_cols_ui[i % 3]:
-                            # Заменяем пустоту на (Пусто)
                             col_series = df_filtered[col_name].replace('', '(Пусто)')
                             unique_vals = sorted(col_series.unique().tolist())
-                            
                             selected_vals = st.multiselect(f"Значения: {col_name}", unique_vals, key=f"filter_{col_name}")
                             
                             if selected_vals:
@@ -197,7 +193,6 @@ else:
                                     df_filtered = df_filtered[df_filtered[col_name].isin(selected_vals)]
 
                 st.markdown("---")
-                # Сортировка
                 col_sort1, col_sort2 = st.columns([1, 1])
                 with col_sort1:
                     sort_col = st.selectbox("Сортировать по:", ["По умолчанию"] + all_cols)
@@ -223,19 +218,51 @@ else:
                 }
             )
             
-            # Сохранение изменений
+            # --- СОХРАНЕНИЕ ИЗМЕНЕНИЙ С ИСТОРИЕЙ (DIFF) ---
             if not edited_df.equals(df_filtered):
                 ExcelProcessor(CURRENT_FILE_PATH).create_backup()
                 
-                # Обновляем именно те строки, которые отфильтрованы, по их индексам
+                # 1. Находим удаленные строки
+                deleted_indices = set(df_filtered.index) - set(edited_df.index)
+                deleted_count = len(deleted_indices)
+
+                # 2. Находим измененные ячейки
+                changes_log = []
+                for idx, new_row in edited_df.iterrows():
+                    if idx in df_filtered.index:
+                        old_row = df_filtered.loc[idx]
+                        for col in edited_df.columns:
+                            old_val = str(old_row[col]).strip()
+                            new_val = str(new_row[col]).strip()
+                            
+                            if old_val != new_val:
+                                # Ограничиваем длину значений для читаемости
+                                old_disp = old_val[:15] + "..." if len(old_val) > 15 else old_val
+                                new_disp = new_val[:15] + "..." if len(new_val) > 15 else new_val
+                                changes_log.append(f"[{col}] '{old_disp}' ➔ '{new_disp}'")
+
+                # Формируем текст для лога
+                log_details = []
+                if deleted_count > 0:
+                    log_details.append(f"Удалено строк: {deleted_count}")
+                if changes_log:
+                    # Берем первые 3 изменения, чтобы не перегружать таблицу истории
+                    log_details.extend(changes_log[:3])
+                    if len(changes_log) > 3:
+                        log_details.append(f"и еще {len(changes_log)-3} изм.")
+                
+                # Обновляем базу
                 if len(selected_filter_cols) > 0 or sort_col != "По умолчанию":
                     st.session_state.df.update(edited_df)
                 else:
                     st.session_state.df = edited_df.copy()
                     
                 st.session_state.df.to_excel(CURRENT_FILE_PATH, index=False, engine='openpyxl')
-                log_action("Изменение", "Внесены ручные правки в таблицу")
-                st.toast("Изменения сохранены в файл и историю!")
+                
+                if log_details:
+                    log_action("Изменение", "; ".join(log_details))
+                    st.toast("Изменения сохранены с детализацией в историю!")
+                    st.rerun()
 
             st.divider()
             col_check, col_export = st.columns(2)
