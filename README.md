@@ -63,5 +63,3 @@ flowchart LR
     U --> UC6
     U --> UC7
     U --> UC8
-    
-    Готов к сдаче.
