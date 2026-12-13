@@ -54,7 +54,6 @@ flowchart LR
         UC7([Посмотреть историю])
         UC8([Отменить действие])
     end
-
     U --> UC1
     U --> UC2
     U --> UC3
@@ -63,7 +62,8 @@ flowchart LR
     U --> UC6
     U --> UC7
     U --> UC8
- ```mermaid
+```
+```mermaid
 flowchart TD
     subgraph UI [Интерфейс]
         app["app.py (Streamlit)"]
@@ -80,6 +80,7 @@ flowchart TD
     app -->|Передача логов| db
     excel -->|Чтение/Запись| file
     db -->|Сохранение| sqlite
+```
 ```mermaid
 erDiagram
     HISTORY {
@@ -88,3 +89,4 @@ erDiagram
         string action_type
         string details
     }
+```
