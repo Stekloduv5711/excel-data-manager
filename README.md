@@ -63,3 +63,28 @@ flowchart LR
     U --> UC6
     U --> UC7
     U --> UC8
+ ```mermaid
+flowchart TD
+    subgraph UI [Интерфейс]
+        app["app.py (Streamlit)"]
+    end
+    subgraph Core [Бизнес-логика]
+        excel["core/excel_processor.py (Pandas)"]
+        db["core/database.py (SQLite)"]
+    end
+    subgraph Storage [Данные]
+        file[("Excel файл (.xlsx)")]
+        sqlite[("SQLite БД (history.db)")]
+    end
+    app -->|Вызов методов| excel
+    app -->|Передача логов| db
+    excel -->|Чтение/Запись| file
+    db -->|Сохранение| sqlite
+```mermaid
+erDiagram
+    HISTORY {
+        int id PK
+        string timestamp
+        string action_type
+        string details
+    }
