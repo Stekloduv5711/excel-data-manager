@@ -83,10 +83,10 @@ flowchart TD
 ```
 ```mermaid
 erDiagram
-    HISTORY {
-        int id PK
-        string timestamp
-        string action_type
-        string details
+    История {
+        INTEGER id PK "ID записи (Уникальный номер)"
+        TEXT timestamp "Дата и время"
+        TEXT action_type "Тип действия"
+        TEXT details "Детали (что изменилось)"
     }
 ```
